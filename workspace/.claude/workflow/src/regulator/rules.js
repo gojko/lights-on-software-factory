@@ -7,6 +7,8 @@ import { npxRule } from './rules/npx.js';
 import { makeNpxDirectBinaryRule } from './rules/make-npx-direct-binary-rule.js';
 import { gitRemoteRule } from './rules/git-remote.js';
 import { sudoRule } from './rules/sudo.js';
+import { variableAsCommandRule } from './rules/variable-as-command.js';
+import { variablePathAsCommandRule } from './rules/variable-path-as-command.js';
 import { pythonHeredocRule } from './rules/python-heredoc.js';
 import { backgroundOperatorRule } from './rules/background-operator.js';
 import { bareWaitLoopRule } from './rules/bare-wait-loop.js';
@@ -80,6 +82,8 @@ const rules = [
 	npxRule,
 	gitRemoteRule,
 	sudoRule,
+	variableAsCommandRule,
+	variablePathAsCommandRule,
 	pythonHeredocRule,
 
 	backgroundOperatorRule,

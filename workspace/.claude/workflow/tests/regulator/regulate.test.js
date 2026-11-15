@@ -957,6 +957,51 @@ describe('tsc is not on the allow-list', () => {
 	});
 });
 
+describe('a variable used as the command', () => {
+	const assignedThenCalled = 'F="node .claude/skills/kb-find/scripts/kb-find.mjs"; $F hsu-2015 "text" 2>&1 | head -4; $F leong-2024 "text" | head -4';
+
+	test('denies a variable assigned and then called, and names both rewrites', () => {
+		const { decision, reason } = decisionOf(assignedThenCalled);
+		expect(decision).toBe('deny');
+		expect(reason).toMatch(/only once, write the command inline/);
+		expect(reason).toMatch(/more than once, define a function/);
+	});
+
+	test('denies a braced variable as the command', () => {
+		expect(decisionOf('F=ls; ${F} -l').decision).toBe('deny');
+	});
+
+	test('denies a variable behind a wrapper', () => {
+		expect(decisionOf('F=ls; time $F -l').decision).toBe('deny');
+	});
+
+	test('allows the same calls rewritten as a function', () => {
+		const rewritten =
+			'kbf() { node .claude/skills/kb-find/scripts/kb-find.mjs "$@"; }; kbf hsu-2015 "text" 2>&1 | head -4; kbf leong-2024 "text" | head -4';
+		expect(decisionOf(rewritten).decision).toBe('allow');
+	});
+
+	test('allows a variable used as an argument', () => {
+		expect(decisionOf('F=notes.txt; cat $F').decision).toBe('allow');
+	});
+});
+
+describe('a variable path used as the command', () => {
+	test('denies $VAR/path as the command and asks for the whole path', () => {
+		const { decision, reason } = decisionOf('$VTT/app/support/tool.sh --flag');
+		expect(decision).toBe('deny');
+		expect(reason).toMatch(/Write out the whole path/);
+	});
+
+	test('denies ${VAR}/path as the command', () => {
+		expect(decisionOf('${HOME}/bin/tool').decision).toBe('deny');
+	});
+
+	test('allows a variable path used as an argument', () => {
+		expect(decisionOf('cat $VTT/app/CONTRIBUTING.md').decision).toBe('allow');
+	});
+});
+
 describe('the generic rule set answers the examples of the export', () => {
 	const hookEvent = (command, agentType) =>
 		JSON.stringify({

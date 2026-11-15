@@ -1,6 +1,7 @@
 {
 	"env": {
-		"CLAUDE_TRANSIENT_DIR": "/tmp/claude-transient"
+		"CLAUDE_TRANSIENT_DIR": "/tmp/claude-transient",
+		"CLAUDE_CODE_EXPERIMENTAL_CODE_MODE": "0"
 	},
 	"plansDirectory": "plans",
 	"permissions": {
@@ -23,6 +24,7 @@
 	},
 	"autoMemoryEnabled": false,
 	"awaySummaryEnabled": false,
+	"idleCompaction": false,
 	"language": "ASD-STE100",
 	"showTurnDuration": true,
 	"showThinkingSummaries": true,

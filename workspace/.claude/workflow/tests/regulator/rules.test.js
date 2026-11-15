@@ -102,6 +102,8 @@ describe('expected rule ids', () => {
 		'git-stash-readonly',
 		'git-mutating-local',
 		'sudo',
+		'variable-as-command',
+		'variable-path-as-command',
 		'python-heredoc',
 		'background-operator',
 		'common-allowed-commands',
@@ -302,6 +304,11 @@ describe('ordering invariants', () => {
 	test('gate-goal-boundary precedes common-allowed-commands, which allows every make goal', () => {
 		expect(indexOf('gate-goal-boundary')).toBeGreaterThanOrEqual(0);
 		expect(indexOf('gate-goal-boundary')).toBeLessThan(indexOf('common-allowed-commands'));
+	});
+
+	test('variable-command denies precede the common-allowed-commands group', () => {
+		expect(indexOf('variable-as-command')).toBeLessThan(indexOf('common-allowed-commands'));
+		expect(indexOf('variable-path-as-command')).toBeLessThan(indexOf('common-allowed-commands'));
 	});
 
 	test('check-goal-boundary precedes common-allowed-commands, which allows every make goal', () => {

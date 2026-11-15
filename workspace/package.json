@@ -9,10 +9,10 @@
 		"node": ">=22"
 	},
 	"devDependencies": {
-		"@anthropic-ai/claude-code": "^2.1.304",
+		"@anthropic-ai/claude-code": "^2.1.325",
 		"@eslint/js": "^10.0.1",
-		"@jest/globals": "^30.5.1",
-		"eslint": "^10.8.0",
-		"jest": "^30.5.1"
+		"@jest/globals": "^30.5.2",
+		"eslint": "^10.15.0",
+		"jest": "^30.5.2"
 	}
 }
