@@ -7,7 +7,7 @@ HOST_ARCH := $(shell uname -m)
 DOCKER_ARCH := $(if $(filter x86_64 amd64,$(HOST_ARCH)),amd64,$(if $(filter aarch64 arm64,$(HOST_ARCH)),arm64,$(HOST_ARCH)))
 DOCKER_PLATFORM ?= linux/$(DOCKER_ARCH)
 DOCKER_IMAGE_DIR ?= vm
-DOCKER_IMAGE_NAME ?= software-factory
+DOCKER_IMAGE_NAME ?= gojko.net/lights-on-software-factory
 CLAUDE_HOME := $(PROJECT)/.claude-home
 
 docker-image: vm/Dockerfile
