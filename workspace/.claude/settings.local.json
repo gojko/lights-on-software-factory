@@ -12,7 +12,6 @@
 		"allow": [
 			"Read(./**)",
 			"Edit(./**)",
-			"Glob(*)",
 			"Read(//tmp/claude-transient/**)",
 			"Edit(//tmp/claude-transient/**)",
 			"Workflow",
