@@ -5,13 +5,13 @@ argument-hint: <plan path or name>
 
 # Plan Execution — Write a Plan a Workflow Can Run
 
-This command writes the **Implementation Plan** of a change and its sidecar
-`.plan.json`: the steps, their file boundaries, the groups and the dependencies.
-`/execute` then validates the plan, generates the workflow script and runs it.
+This command writes the **Implementation Plan** of a change: the phases, the
+steps and their file boundaries. A script derives the sidecar `.plan.json` (the
+groups and the dependencies) from the steps. `/execute` then validates the plan,
+generates the workflow script and runs it.
 
-The notation, the fault list and a worked example are in
-`.claude/workflow/README.md`. This command states how to write a plan that
-follows it.
+`.claude/workflow/README.md` states what each entry is for, the notation and a
+worked example. This command states how to write a plan that follows it.
 
 ## Arguments
 
@@ -41,11 +41,29 @@ follows it.
 ### Pass 1: Phase outline
 
 Before any detail, write a **phase outline only**: a numbered list of phases,
-each with a name, a one-line goal ("the user can do X"), and the gaps it covers.
-No steps, no file lists, no commands.
+each with a name, a one-line goal ("the user can do X"), the gaps it covers, and
+one line that tells why the tree is green at its end. No steps, no file lists,
+no commands.
+
+**The tree is green after each phase.** A phase boundary is where a gate can
+run, so a change that is red halfway stays in one phase, or it is split with
+expand–contract into phases that are each green:
+
+- A rename of `formatGreeting` to `formatSalutation` and the move of its callers
+  are one phase ("rename `formatGreeting` and update its callers"), never two.
+  Split with expand–contract, they are three phases that are each green: add
+  `formatSalutation` beside `formatGreeting`; move the callers; remove
+  `formatGreeting`.
+- A phase that sets a new lint rule to `error` and the phase that repairs the
+  files it reports are one phase, because the tree is red between them.
+
+**Number the phases in the order they run.** The phase of a step is the first
+part of its number, the groups follow phase order, and a step may use only the
+files of its own phase or of an earlier one.
 
 Present the outline with AskUserQuestion and wait for approval. The user may
-reorder, merge, split, add or remove phases.
+reorder, merge, split, add or remove phases. That approval carries the green
+promise of each phase; no later pass asks about the groups.
 
 ### Pass 2: The steps
 
@@ -84,7 +102,9 @@ Then one block per phase, with its steps:
 
 **Files to delete**: `none`, or a numbered list
 
-**Written also by**: `none`
+**Files used**: `none`, or a numbered list
+
+1. `src/area/other-module.js`
 
 - [What the step does, and the decisions it must respect.]
 
@@ -102,7 +122,7 @@ manual steps where there is no analysis]
 ```
 
 End the plan with a summary table and one **Total** line, which states the
-count of steps. The validator compares that count with the step headings:
+count of steps:
 
 ```markdown
 | Phase | Goal              | Steps | Evaluation reference |
@@ -112,27 +132,39 @@ count of steps. The validator compares that count with the step headings:
 **Total**: 2 phases, 5 steps.
 ```
 
-### Pass 3: Dependencies and groups
+### Pass 3: The sidecar
 
-Derive the execution structure over all phases and steps, write the sidecar,
-and end with the validator. See the sections below.
+From the project root:
+
+```
+node .claude/workflow/bin/write-sidecar.js <plan path>
+```
+
+It writes the sidecar that the steps give. Where a sidecar already exists and
+differs, it shows the differences and writes nothing: ask the user with
+AskUserQuestion whether to keep the sidecar or to replace it, and for "replace"
+run it again with `--replace`. Then run the check at the end.
 
 ## Step rules
 
 - **A step heading is exactly `Step <number>: <title>`**, at any heading level,
-  and a step number holds digits and dots only (`2.1`, never `2a.1`).
+  under the `### Phase N:` heading of its own phase. A step number holds digits
+  and dots only (`2.1`, never `2a.1`).
 - **Three or four files at most per step**; one or two is better. One topic per
   step. Each step can be verified on its own.
 - **The test file goes in the same step as the source file.** The step writes the
   failing test first. A step that changes behaviour updates its tests in the
   same step.
-- **Every step states all three file lists**, and an empty list says `none`. The
+- **Every step states all three write lists**, and an empty list says `none`. The
   union of the three IS the file boundary of the step; never restate it in
   prose. A step that names no file cannot be given to an agent.
-- **`Written also by`** names the other steps that write a file of this step.
-  Pass 2 writes `none`; Pass 3 fills it in.
+- **`Files used` names the files of other steps that the step imports, reads or
+  needs.** An import is a use. The list is optional and is not part of the file
+  boundary, but it is the only way a step waits for a step that writes a
+  different file: a used file it leaves out can start the step before that file
+  exists.
 - **A step body travels whole into the worker's prompt**, so it must read on its
-  own: its goal, its three lists, its exact verification commands, and the exact
+  own: its goal, its file lists, its exact verification commands, and the exact
   heading of anything it expects the worker to look up (a `Gap 3`, a `Phase 2`,
   the `Reference Files` table). A decision the step leaves open is a decision the
   worker takes for you.
@@ -140,6 +172,8 @@ and end with the validator. See the sections below.
   step writes. The line moves before the step reads it.
 - **A step states no claim about itself that nothing checks** ("this step stays
   in its lane"). State what it does; the file lists and the gates state the rest.
+- **A step states no role rule and no `Workflow` primitive** (`parallel()`). The
+  roles are the definitions in `.claude/agents/`, and the stages are derived.
 - No timelines and no release sequence. Code only as short pseudo-code where
   the complexity needs it.
 
@@ -150,121 +184,50 @@ files: `jest <its test files>` and `eslint <its files>`. Both are called bare,
 from `$PATH`: never `npm run lint`, never through `npx`, never with a path such
 as `./node_modules/.bin/`.
 
-**No step names a make command, not even to say that it does not run one.** A
-step body goes whole into the worker's prompt, the regulator refuses every make
-goal to a worker, and the validator reports a step body that names one. The two
-gate goals, `workflow-serial-gate` and `workflow-final-gate`, belong to the gates,
-which are not steps. Write "the whole suite answers at the gate", never the
-command. The one exception is a step whose subject is the makefile itself.
+**No step names a make command, not even to say that it does not run one.** The
+build goals belong to the gates, which are not steps. Write "the whole suite
+answers at the gate", never the command. The one exception is a step whose
+subject is the makefile itself.
 
 **A run of a whole test project is not a step verification.** It reads the
 half-written files of the siblings and reports their failures as the step's own.
 Name the test files the step lists.
 
-## Dependency analysis (Pass 3)
-
-1. **Per-step dependencies.** For each step, list the steps whose output it
-   uses: a file another step creates, a function or class another step adds.
-   **An import is a dependency**: a step whose new file imports `./x.js` waits
-   for the step that creates `x.js`, even inside one group. The stages of a group
-   come from the declared dependencies alone, so an undeclared import starts the
-   importer before its module exists. Write the edge.
-2. **Cross-phase dependencies**: which phases need an earlier one, and why.
-3. **Shared files**: two steps that write one file never run at one time. Put
-   them in one group with a dependency between them, or in two groups, and fill
-   in `Written also by` for both.
-4. **The groups.** **A group exists so that the tree is green at its end.** It is
-   the smallest set of steps after which the serial gate can answer green. One
-   gate runs after each group, so the groups ARE the gate placement.
-   - A group is not "the steps that can run at one time". A step that renames a
-     function leaves the callers broken; the step that moves the callers is in
-     the same group, because no gate can answer green between them.
-   - A step number does not give a group. A group can draw steps from several
-     phases.
-   - Resolve every cycle before you finish. A cycle is a planning fault.
-
 ## The sidecar
 
-Write `plans/<plan>.plan.json` beside the plan. It holds ONE JSON object and
-nothing else:
+The sidecar follows from what the author writes, so write the plan for the run
+you want:
 
-```json
-{
-  "groups": [
-    { "name": "A", "steps": ["1.1", "1.2"] },
-    { "name": "B", "steps": ["2.1", "2.2", "3.1"] }
-  ],
-  "dependencies": {
-    "1.2": ["1.1"],
-    "2.2": ["2.1"],
-    "3.1": ["1.2"]
-  }
-}
-```
-
-`groups` is the run order; every step of the Implementation Plan is in exactly
-one group. `dependencies` is keyed by the step that WAITS, and its value lists
-every step it waits for. A step that waits for nothing has no key.
-
-Five rules bind the sidecar:
-
-- **A dependency never points at a step of a later group.**
-- **A dependency inside a group orders two steps and places no gate.** A gate sits
-  only between two groups.
-- **The sidecar states no file list.** The three lists of the step body are the
-  file boundary, and the generator reads them.
-- **The gates and the barrier are not in the sidecar.** A run puts one gate
-  between every two groups and one barrier after the last group.
-- **The sidecar holds no other key**: no model, no effort, no isolation, no
-  per-gate command. Where a plan needs something the two fields cannot say, say
-  so in the plan and stop; `.claude/workflow/README.md` states how the notation
-  grows.
-
-**Record nothing beside the sidecar**: no dependency table, no parallel-groups
-prose, no critical path. Each is derived from the sidecar, and a second copy
-drifts.
+- **The groups are whole phases**, packed in phase order up to a cap of files
+  (`CLAUDE_WORKFLOW_GROUP_FILES`). A phase is never split, so the size of a phase
+  decides how many steps one red gate covers.
+- **The order inside a group comes from the file lists**: two writers of one
+  file, and a step and the files it uses.
+- **A person can change the sidecar by hand**, for example to split a group. A
+  sidecar that exists wins, and the validator checks it as it is written. The
+  README states the format and the rules of the derivation.
+- **Record nothing beside the sidecar**: no dependency table, no parallel-groups
+  prose, no critical path. A second copy drifts.
+- **Where a plan needs something the sidecar cannot say**, say so in the plan and
+  stop; the README states how the notation grows.
 
 A plan that is renamed takes its three files with it: the plan, the sidecar and
 the progress file.
 
-### The author declares the groups
-
-**Propose a grouping; never decide one.** Whether a step leaves the tree green is
-a fact about the work, and only the author knows it. Present the proposed groups
-with AskUserQuestion, and for each boundary say in one line why the tree can be
-green there.
-
-### The agent type of each segment
-
-A plan states the role of each segment, never the rules of that role. The roles
-are the agent definitions in `.claude/agents/`:
-
-| The segment               | Its `agentType`   |
-| :------------------------ | :---------------- |
-| A step of a group         | `workflow-worker` |
-| A gate between two groups | `workflow-gate`   |
-| The barrier at the end    | `workflow-gate`   |
-| The reader after the run  | `workflow-check`  |
-
-Do not restate what a definition holds (the file boundary, the test-first rule,
-the commands a worker may run). A plan names no `Workflow` primitive such as
-`parallel()`; the stages are derived from `groups` and `dependencies`.
-
 ## The check at the end (mandatory)
 
-Pass 3 ends with the validator, never with the sidecar alone. From the project
+Pass 3 ends with the validator, never with the writer alone. From the project
 root:
 
 ```
 node .claude/workflow/bin/validate-plan.js <plan path>
 ```
 
-It reports every structural fault as one line (the full list is in
-`.claude/workflow/README.md`). Repair each fault and run it again. **The plan is
-finished when the validator prints `<plan path>: no fault`.**
+Each line it prints is a fault, with what to repair. Repair each fault and run
+it again. **The plan is finished when the validator prints
+`<plan path>: no fault`.**
 
 ## Progress
 
-A plan that `/execute` runs carries no progress section. Each agent answers a
-schema, and `node .claude/workflow/bin/record-progress.js` writes
-`plans/<plan>.progress.jsonl` from those answers. `/execute` states the method.
+A plan carries no progress section. `/execute` records each run in
+`plans/<plan>.progress.jsonl`.

@@ -1,7 +1,8 @@
 {
 	"env": {
 		"CLAUDE_TRANSIENT_DIR": "/tmp/claude-transient",
-		"CLAUDE_CODE_EXPERIMENTAL_CODE_MODE": "0"
+		"CLAUDE_CODE_EXPERIMENTAL_CODE_MODE": "0",
+		"CLAUDE_WORKFLOW_GROUP_FILES": "50"
 	},
 	"plansDirectory": "plans",
 	"permissions": {

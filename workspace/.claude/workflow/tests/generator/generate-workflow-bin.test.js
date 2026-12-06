@@ -70,8 +70,6 @@ const DEFAULT_TRANSIENT = join('/tmp', 'claude-transient'),
 	}),
 	FAULT_NAME = `fault-${randomUUID()}`,
 	FAULT = planAt({ name: FAULT_NAME, steps: ['1.1'], held: ['1.1', '1.2'] }),
-	NO_SIDECAR_NAME = `no-sidecar-${randomUUID()}`,
-	NO_SIDECAR = writtenAt({ name: NO_SIDECAR_NAME, text: ['## Implementation Plan', '', stepTextOf('1.1')].join('\n') }),
 	ABSENT = join(DIRECTORY, 'absent.md');
 
 afterAll(() => {
@@ -194,22 +192,65 @@ describe('bin/generate-workflow.js, given the plan path', () => {
 	});
 
 	describe('a plan whose sidecar is absent', () => {
-		test('names the plan path and the sidecar path it looked for, as text and no stack trace', () => {
-			const answer = runOf([NO_SIDECAR]);
+		const noSidecarPlanAt = (lines) => {
+				const name = `no-sidecar-${randomUUID()}`;
 
-			expect(answer.stderr).toEqual(`${NO_SIDECAR}: ${sidecarPathOf(NO_SIDECAR)} is absent, and a run has no shape\n`);
-			expect(answer.stderr).not.toContain('at ');
+				return { name, path: writtenAt({ name, text: ['## Implementation Plan', '', ...lines].join('\n') }) };
+			},
+			oneStepPlanAt = () => noSidecarPlanAt([stepTextOf('1.1')]);
+
+		test('prints the path of the script and exits zero', () => {
+			const plan = oneStepPlanAt();
+
+			expect(runOf([plan.path])).toEqual({ stdout: `${scriptPathOf(plan.path)}\n`, stderr: '', status: 0 });
 		});
 
-		test('exits non-zero', () => {
-			expect(runOf([NO_SIDECAR]).status).toEqual(1);
+		test('writes the script and the groups file beside the plan', () => {
+			const plan = oneStepPlanAt();
+
+			runOf([plan.path]);
+
+			expect(generatedNamesOf(plan.name).toSorted()).toEqual([`${plan.name}.groups.json`, `${plan.name}.workflow.mjs`]);
 		});
 
-		test('writes no script and no path to the output stream', () => {
-			const answer = runOf([NO_SIDECAR]);
+		test('writes the derived sidecar as JSON indented with tabs and a last newline', () => {
+			const plan = oneStepPlanAt();
 
-			expect(answer.stdout).toEqual('');
-			expect(generatedNamesOf(NO_SIDECAR_NAME)).toEqual([]);
+			runOf([plan.path]);
+
+			expect(readFileSync(sidecarPathOf(plan.path), 'utf8'))
+				.toEqual(`${JSON.stringify({ groups: [{ name: 'A', steps: ['1.1'] }], dependencies: {} }, null, '\t')}\n`);
+		});
+
+		test('writes no sidecar, no script and no groups file when the derived plan has a fault', () => {
+			const plan = noSidecarPlanAt([
+				stepTextOf('1.1'),
+				'**Files used**: `src/step-2.1.js`',
+				'',
+				stepTextOf('2.1')
+			]);
+
+			expect(runOf([plan.path])).toEqual({
+				stdout: '',
+				stderr: `${plan.path} step 1.1: this step uses the file "src/step-2.1.js", and the step 2.1 of the later phase 2 writes it\n`,
+				status: 1
+			});
+			expect(existsSync(sidecarPathOf(plan.path))).toEqual(false);
+			expect(generatedNamesOf(plan.name)).toEqual([]);
+		});
+	});
+
+	describe('a plan whose sidecar differs from the derived plan', () => {
+		test('keeps the text of the sidecar and writes the script of the groups the sidecar states', () => {
+			const name = `split-${randomUUID()}`,
+				path = writtenAt({ name, text: ['## Implementation Plan', '', stepTextOf('1.1'), stepTextOf('2.1')].join('\n') }),
+				sidecarText = JSON.stringify({ groups: [{ name: 'A', steps: ['1.1'] }, { name: 'B', steps: ['2.1'] }], dependencies: {} }, null, 2);
+
+			writeFileSync(sidecarPathOf(path), sidecarText);
+
+			expect(runOf([path]).status).toEqual(0);
+			expect(readFileSync(sidecarPathOf(path), 'utf8')).toEqual(sidecarText);
+			expect(groupsOf(path)).toEqual([{ name: 'A', steps: ['1.1'] }, { name: 'B', steps: ['2.1'] }]);
 		});
 	});
 

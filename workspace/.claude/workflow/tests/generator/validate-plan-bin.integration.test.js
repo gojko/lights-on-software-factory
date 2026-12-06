@@ -8,36 +8,68 @@ import { describe, expect, test } from '@jest/globals';
 const ENTRY = join(import.meta.dirname, '..', '..', 'bin', 'validate-plan.js'),
 	DIRECTORY = mkdtempSync(join(tmpdir(), 'validate-plan-bin-')),
 	GREEN = join(DIRECTORY, 'green.md'),
-	runOf = (given) => spawnSync(process.execPath, [ENTRY, ...given], { encoding: 'utf8' });
+	TWO_PHASES = join(DIRECTORY, 'two-phases.md'),
+	WITHOUT_CAP = Object.fromEntries(Object.entries(process.env).filter(([name]) => name !== 'CLAUDE_WORKFLOW_GROUP_FILES')),
+	runOf = ({ given, env = WITHOUT_CAP }) => spawnSync(process.execPath, [ENTRY, ...given], { encoding: 'utf8', env }),
+	stepLinesOf = ({ step, files }) => [
+		`#### Step ${step}: a step of the plan`,
+		'',
+		'**Files to create**: `none`',
+		'',
+		'**Files to modify**:',
+		'',
+		...files.map((file, index) => `${index + 1}. \`${file}\``),
+		'',
+		'**Files to delete**: `none`',
+		''
+	];
 
-writeFileSync(GREEN, [
+writeFileSync(GREEN, ['## Implementation Plan', '', ...stepLinesOf({ step: '1.1', files: ['src/step-1.1.js'] })].join('\n'));
+writeFileSync(join(DIRECTORY, 'green.plan.json'), JSON.stringify({ groups: [{ name: 'A', steps: ['1.1'] }], dependencies: {} }));
+writeFileSync(TWO_PHASES, [
 	'## Implementation Plan',
 	'',
-	'#### Step 1.1: a step of the plan',
-	'',
-	'**Files to create**: `none`',
-	'',
-	'**Files to modify**:',
-	'',
-	'1. `src/step-1.1.js`',
-	'',
-	'**Files to delete**: `none`',
-	''
+	...stepLinesOf({ step: '1.1', files: ['src/a.js', 'src/b.js'] }),
+	...stepLinesOf({ step: '2.1', files: ['src/c.js', 'src/d.js'] })
 ].join('\n'));
-writeFileSync(join(DIRECTORY, 'green.plan.json'), JSON.stringify({ groups: [{ name: 'A', steps: ['1.1'] }], dependencies: {} }));
+writeFileSync(join(DIRECTORY, 'two-phases.plan.json'), JSON.stringify({ groups: [{ name: 'A', steps: ['1.1', '2.1'] }], dependencies: {} }));
 
 describe('node .claude/workflow/bin/validate-plan.js, run as a process', () => {
 	test('writes the answer to the output stream and exits zero for a plan that states no fault', () => {
-		const answer = runOf([GREEN]);
+		const answer = runOf({ given: [GREEN] });
 
 		expect(answer).toEqual(expect.objectContaining({ status: 0, stdout: `${GREEN}: no fault\n`, stderr: '' }));
 	});
 
 	test('writes the usage line to the error stream and exits one when it is given no plan', () => {
-		const answer = runOf([]);
+		const answer = runOf({ given: [] });
 
 		expect(answer.status).toEqual(1);
 		expect(answer.stdout).toEqual('');
 		expect(answer.stderr).toContain('node .claude/workflow/bin/validate-plan.js plans/');
+	});
+
+	test('exits one and names the variable when CLAUDE_WORKFLOW_GROUP_FILES is not a positive whole number', () => {
+		const answer = runOf({ given: [GREEN], env: { ...WITHOUT_CAP, CLAUDE_WORKFLOW_GROUP_FILES: 'abc' } });
+
+		expect(answer).toEqual(expect.objectContaining({
+			status: 1,
+			stdout: '',
+			stderr: 'CLAUDE_WORKFLOW_GROUP_FILES is "abc", and the cap of files for each group is a positive whole number\n'
+		}));
+	});
+
+	test('writes the cap fault and exits one when a group of two phases writes more files than CLAUDE_WORKFLOW_GROUP_FILES states', () => {
+		const answer = runOf({ given: [TWO_PHASES], env: { ...WITHOUT_CAP, CLAUDE_WORKFLOW_GROUP_FILES: '3' } });
+
+		expect(answer).toEqual(expect.objectContaining({
+			status: 1,
+			stdout: '',
+			stderr: `${TWO_PHASES}: the group "A" holds the phases 1 and 2, which write 4 files, more than the cap of 3 files (CLAUDE_WORKFLOW_GROUP_FILES)\n`
+		}));
+	});
+
+	test('writes no fault for the same plan when CLAUDE_WORKFLOW_GROUP_FILES is absent', () => {
+		expect(runOf({ given: [TWO_PHASES] })).toEqual(expect.objectContaining({ status: 0, stdout: `${TWO_PHASES}: no fault\n`, stderr: '' }));
 	});
 });

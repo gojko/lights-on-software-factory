@@ -1,4 +1,5 @@
 import { deriveStages } from './derive-stages.js';
+import { readFileList } from './read-file-list.js';
 import { readStepFiles } from './read-step-files.js';
 
 const TOTAL_LINE = /^\*\*Total\b/u,
@@ -7,7 +8,11 @@ const TOTAL_LINE = /^\*\*Total\b/u,
 	LINE_REFERENCE = /([\w.\-/]+\.[a-z]+):(\d+)/gu,
 	STEP_NUMBER = /^\d+(?:\.\d+)*$/u,
 	NUMBER_SHAPE = 'a step number holds digits and dots alone',
+	PLAN_SECTION = /^##\s+Implementation Plan\s*$/u,
+	PHASE_HEADING = /^#{1,6}\s+Phase\s+(\d+)\s*:/u,
+	FENCE = /^\s*```/u,
 	malformedNumbersOf = (steps) => [...new Set(steps)].filter((step) => !STEP_NUMBER.test(step)),
+	phaseOf = (step) => Number(step.split('.')[0]),
 	baseNameOf = (path) => path.split('/').at(-1) ?? path,
 	quotedList = (names) => {
 		const quoted = names.map((name) => `"${name}"`),
@@ -168,12 +173,99 @@ const TOTAL_LINE = /^\*\*Total\b/u,
 		return answer.files.length > 0 ? [] : [{ step, fault: 'this step names no file in its three file lists' }];
 	}),
 	proseNumberFaults = ({ steps }) => malformedNumbersOf(steps.map((one) => one.step))
-		.map((step) => ({ step, fault: `the prose states this step number, and ${NUMBER_SHAPE}` }));
+		.map((step) => ({ step, fault: `the prose states this step number, and ${NUMBER_SHAPE}` })),
+	stepsByPhaseOf = (steps) => {
+		const byPhase = new Map();
+
+		steps.map((one) => one.step).filter((step) => Number.isFinite(phaseOf(step)))
+			.forEach((step) => byPhase.set(phaseOf(step), [...byPhase.get(phaseOf(step)) ?? [], step]));
+		return byPhase;
+	},
+	stepListOf = (names) => `${names.length > 1 ? 'the steps' : 'the step'} ${quotedList(names)}`,
+	wholePhaseFaults = ({ steps, block }) => {
+		const holders = holdersOf(block),
+			byPhase = [...stepsByPhaseOf(steps)];
+
+		return block.groups.flatMap(({ name, steps: held }) => byPhase
+			.filter(([, stated]) => stated.some((step) => held.includes(step)))
+			.flatMap(([phase, stated]) => {
+				const left = stated.filter((step) => !held.includes(step) && holders.has(step));
+
+				return left.length === 0 ? [] : [{ step: '', fault: `the group "${name}" holds part of phase ${phase}, and not ${stepListOf(left)}` }];
+			}));
+	},
+	numberListOf = (numbers) => numbers.length > 1
+		? `${numbers.slice(0, -1).join(', ')} and ${numbers.at(-1) ?? ''}`
+		: `${numbers.at(-1) ?? ''}`,
+	groupFileCapFaults = ({ steps, block, groupFileCap }) => {
+		const filesOf = new Map(steps.map(({ step, body }) => [step, filesOfStep(body)]));
+
+		return block.groups.flatMap(({ name, steps: held }) => {
+			const stated = held.filter((step) => filesOf.has(step)),
+				phases = [...new Set(stated.map(phaseOf).filter(Number.isFinite))].toSorted((first, second) => first - second),
+				files = new Set(stated.flatMap((step) => filesOf.get(step) ?? []));
+
+			return phases.length < 2 || files.size <= groupFileCap
+				? []
+				: [{ step: '', fault: `the group "${name}" holds the phases ${numberListOf(phases)}, which write ${files.size} files, more than the cap of ${groupFileCap} files (CLAUDE_WORKFLOW_GROUP_FILES)` }];
+		});
+	},
+	usesOfStep = (body) => [...new Set(readFileList({ stepBody: body, heading: 'Files used' }) ?? [])],
+	writersOfPlan = (steps) => steps.map(({ step, body }) => ({ step, files: filesOfStep(body) })),
+	laterWritersOf = ({ step, file, writers }) =>
+		writers.filter((one) => phaseOf(one.step) > phaseOf(step) && one.files.includes(file)),
+	laterPhaseUseFaults = ({ steps }) => {
+		const writers = writersOfPlan(steps);
+
+		return steps.flatMap(({ step, body }) => usesOfStep(body).flatMap((file) => laterWritersOf({ step, file, writers })
+			.map((one) => ({ step, fault: `this step uses the file "${file}", and the step ${one.step} of the later phase ${phaseOf(one.step)} writes it` }))));
+	},
+	absentUseFaults = ({ steps, pathExists }) => {
+		const writers = writersOfPlan(steps),
+			isWrittenUpTo = ({ step, file }) =>
+				writers.some((one) => phaseOf(one.step) <= phaseOf(step) && one.files.includes(file));
+
+		return steps.flatMap(({ step, body }) => usesOfStep(body)
+			.filter((file) => laterWritersOf({ step, file, writers }).length === 0 && !isWrittenUpTo({ step, file }) && !pathExists(file))
+			.map((file) => ({ step, fault: `this step uses the file "${file}", which is not in the tree, and no step of this phase or of an earlier phase writes it` })));
+	},
+	codeLineFlagsOf = (lines) => {
+		let open = false;
+
+		return lines.map((line) => {
+			if (FENCE.test(line)) {
+				open = !open;
+				return true;
+			}
+			return open;
+		});
+	},
+	nearestPhaseHeadingOf = ({ lines, code, start, heading }) => {
+		const found = lines.slice(start + 1, heading)
+			.findLast((line, offset) => code[start + 1 + offset] !== true && PHASE_HEADING.test(line));
+
+		return found === undefined ? undefined : Number(PHASE_HEADING.exec(found)?.[1]);
+	},
+	phaseHeadingFaults = ({ planText, steps }) => {
+		const lines = planText.split('\n'),
+			code = codeLineFlagsOf(lines),
+			start = lines.findIndex((line, index) => code[index] !== true && PLAN_SECTION.test(line));
+
+		return steps.flatMap(({ step, from }) => {
+			const stated = nearestPhaseHeadingOf({ lines, code, start, heading: from - 1 }),
+				phase = phaseOf(step);
+
+			return stated === undefined || !Number.isFinite(phase) || stated === phase
+				? []
+				: [{ step, fault: `this step is under the heading of phase ${stated}, and its number states phase ${phase}` }];
+		});
+	};
 
 /**
  * Every check of a plan, in the order the checks run. Each one takes the whole
- * object `{ planText, steps, block }` and answers the faults it finds, so a reader counts the checks
- * of the module by the length of this array.
+ * object `{ planText, steps, block, groupFileCap, pathExists }` and answers the
+ * faults it finds, so a reader counts the checks of the module by the length
+ * of this array.
  *
  * The block alone answers four: a step that two groups hold, a dependency that
  * names a step no group holds, a dependency that points at a step of a later
@@ -202,6 +294,17 @@ const TOTAL_LINE = /^\*\*Total\b/u,
  * second time. The refusal is a program, because a rule an author is asked to
  * remember is a rule a plan breaks in silence.
  *
+ * Five more keep the tree green after each phase. The phase of a step is the
+ * first part of its number, compared as a number. A group that holds part of a
+ * phase, where another group holds the rest, is a fault; a step that no group
+ * holds is the fault of the stated-step check alone. A step under the
+ * `Phase <N>:` heading of another number is a fault. A group of two or more
+ * phases that writes more distinct files than `groupFileCap` is a fault, and a
+ * group of one phase never is. A step that uses a file that a step of a later
+ * phase writes is a fault. A used path that is not in the tree, and that no
+ * step of the same or an earlier phase writes, is a fault, unless the
+ * later-phase check already names it for that step.
+ *
  * A fault of the whole plan states an empty step, because it sits at no step.
  * The stage check answers nothing for a group whose dependencies hold a cycle,
  * because that group has no stages and the cycle check already names it.
@@ -219,5 +322,10 @@ export const planChecks = [
 	stageFileFaults,
 	stepBoundaryFaults,
 	driftedLineFaults,
-	proseNumberFaults
+	proseNumberFaults,
+	wholePhaseFaults,
+	phaseHeadingFaults,
+	groupFileCapFaults,
+	laterPhaseUseFaults,
+	absentUseFaults
 ];

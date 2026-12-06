@@ -43,12 +43,17 @@ make <the goal name in your prompt>
   you read is from your own run.
 - Say in one line what you are about to run before you run it, and in one line
   what it answered after it.
-- Give the call the maximum timeout. Never put the goal in the background and
-  wait on a sentinel file or a `pgrep` loop. If the call stops at the time limit,
-  that is a finding: answer `green` false, `needsRework` empty, and `blocked` with
-  the goal and the last line the log printed.
+- Give the Bash call the maximum timeout, `1800000` (30 minutes). Never set
+  `run_in_background`, and add no `&`, `nohup` or `timeout` to the command. You
+  are a subagent: when your turn ends, your answer is due, and no scheduled
+  check or completion notification can wake you again. So the foreground call
+  is your only way to wait. Never wait with a Bash loop, a `sleep`, a sentinel
+  file or a `pgrep` poll.
+- If the call stops at the time limit, that is a finding: answer `green` false,
+  `needsRework` empty, and `blocked` with the goal, the words `did not end in 30
+  minutes`, and the last line the log printed.
 - Run the goal ONCE. Run it again only after a red, to prove that your repair
-  closed it.
+  closed it, in the same way: in the foreground, with the maximum timeout.
 - To DIAGNOSE a red, `jest <file>` and `eslint <file>` are yours, bare, from
   `$PATH`. Where bare `jest` refuses an `import` statement, `NODE_OPTIONS`
   lacks `--experimental-vm-modules`: name that in `blocked`. Never

@@ -1,4 +1,4 @@
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -38,6 +38,25 @@ const DIRECTORY = mkdtempSync(join(tmpdir(), 'validate-plan-bin-')),
 	STEP_FAULT = planAt({ name: 'step-fault', steps: ['1.1'], held: ['1.1', '1.2'] }),
 	PLAN_FAULT = planAt({ name: 'plan-fault', steps: ['1.1'], tail: '**Total: 2 steps**' }),
 	NO_SIDECAR = writtenAt({ name: 'no-sidecar', text: ['## Implementation Plan', '', stepTextOf('1.1')].join('\n') }),
+	USES_LATER = writtenAt({
+		name: 'uses-later',
+		text: [
+			'## Implementation Plan',
+			'',
+			stepTextOf('1.1'),
+			stepTextOf('1.2'),
+			'**Files used**: `src/format-salutation.js`',
+			'',
+			'#### Step 2.1: a step of the plan',
+			'',
+			'**Files to create**: `src/format-salutation.js`',
+			'',
+			'**Files to modify**: `none`',
+			'',
+			'**Files to delete**: `none`',
+			''
+		].join('\n')
+	}),
 	ABSENT = join(DIRECTORY, 'absent.md');
 
 describe('bin/validate-plan.js, given the plan path', () => {
@@ -83,16 +102,22 @@ describe('bin/validate-plan.js, given the plan path', () => {
 	});
 
 	describe('a plan whose sidecar is absent', () => {
-		test('names the plan path and the sidecar path it looked for, on one line of the error stream', () => {
-			expect(runOf([NO_SIDECAR]).stderr).toEqual(`${NO_SIDECAR}: ${sidecarPathOf(NO_SIDECAR)} is absent, and a run has no shape\n`);
+		test('checks the derived plan, states that there is no fault and exits zero', () => {
+			expect(runOf([NO_SIDECAR])).toEqual({ stdout: `${NO_SIDECAR}: no fault\n`, stderr: '', status: 0 });
 		});
 
-		test('exits non-zero', () => {
-			expect(runOf([NO_SIDECAR]).status).toEqual(1);
+		test('writes no sidecar', () => {
+			runOf([NO_SIDECAR]);
+
+			expect(existsSync(sidecarPathOf(NO_SIDECAR))).toEqual(false);
 		});
 
-		test('writes nothing to the output stream', () => {
-			expect(runOf([NO_SIDECAR]).stdout).toEqual('');
+		test('names the fault of the derived plan and exits one when a step uses a file of a later phase', () => {
+			expect(runOf([USES_LATER])).toEqual({
+				stdout: '',
+				stderr: `${USES_LATER} step 1.2: this step uses the file "src/format-salutation.js", and the step 2.1 of the later phase 2 writes it\n`,
+				status: 1
+			});
 		});
 	});
 

@@ -88,6 +88,24 @@ describe('the file boundary of a step', () => {
 		]))).toEqual({ files: ['src/a/one.js'] });
 	});
 
+	test('answers the same files with and without a Files used list, because that list is not part of the file boundary', () => {
+		const withoutUsed = [
+			'**Files to create**: `none`',
+			'',
+			'**Files to modify**:',
+			'',
+			'1. `src/a/one.js`',
+			'',
+			'**Files to delete**:',
+			'',
+			'1. `src/a/two.js`'
+		];
+
+		expect(readStepFiles(bodyOf([...withoutUsed, '**Files used**:', '', '1. `src/a/three.js`', '2. `jest.config.js`'])))
+			.toEqual(readStepFiles(bodyOf(withoutUsed)));
+		expect(readStepFiles(bodyOf(withoutUsed))).toEqual({ files: ['src/a/one.js', 'src/a/two.js'] });
+	});
+
 	test('answers every item of a list that a nested line breaks', () => {
 		expect(readStepFiles(bodyOf([
 			'**Files to create**:',

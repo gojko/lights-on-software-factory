@@ -1,9 +1,10 @@
-import { describe, expect, test } from '@jest/globals';
+import { describe, expect, jest, test } from '@jest/globals';
 
 import { validatePlan } from '../../src/generator/validate-plan.js';
 
 const planPath = 'plans/a-plan.md',
-	stepTextOf = ({ step, files = [`src/step-${step}.js`], note = '' }) => [
+	numberedOf = (files) => files.map((file, index) => `${index + 1}. \`${file}\``),
+	stepTextOf = ({ step, files = [`src/step-${step}.js`], note = '', used }) => [
 		`#### Step ${step}: a step of the plan`,
 		'',
 		note,
@@ -11,17 +12,20 @@ const planPath = 'plans/a-plan.md',
 		'',
 		'**Files to modify**:',
 		'',
-		...files.map((file, index) => `${index + 1}. \`${file}\``),
+		...numberedOf(files),
 		'',
 		'**Files to delete**: `none`',
-		''
+		'',
+		...used === undefined ? [] : ['**Files used**:', '', ...numberedOf(used), '']
 	].join('\n'),
+	inTheTree = () => true,
 	planTextOf = ({ steps, tail = '' }) => ['## Implementation Plan', '', ...steps, tail].join('\n'),
-	faultsOfPlanText = ({ planText, block }) => validatePlan({ planPath, planText, block }),
-	faultsOfPlan = ({ steps, block, tail = '' }) =>
-		faultsOfPlanText({ planText: planTextOf({ steps: steps.map(stepTextOf), tail }), block }),
-	faultsOfSteps = ({ steps, tail = '' }) =>
-		faultsOfPlan({ steps, tail, block: { groups: [{ name: 'A', steps: steps.map((one) => one.step) }], dependencies: {} } }),
+	faultsOfPlanText = ({ planText, block, pathExists = inTheTree }) =>
+		validatePlan({ planPath, planText, block, groupFileCap: 50, pathExists }),
+	faultsOfPlan = ({ steps, block, tail = '', pathExists = inTheTree }) =>
+		faultsOfPlanText({ planText: planTextOf({ steps: steps.map(stepTextOf), tail }), block, pathExists }),
+	faultsOfSteps = ({ steps, tail = '', pathExists = inTheTree }) =>
+		faultsOfPlan({ steps, tail, pathExists, block: { groups: [{ name: 'A', steps: steps.map((one) => one.step) }], dependencies: {} } }),
 	faultsOf = (block) => faultsOfPlan({
 		steps: [...new Set(block.groups.flatMap((group) => group.steps))].map((step) => ({ step })),
 		block
@@ -125,7 +129,8 @@ describe('the faults of an execution block', () => {
 		})).toEqual([
 			{ planPath, step: '1.2', fault: 'the groups "A" and "B" hold this step, and one group holds a step' },
 			{ planPath, step: '2.1', fault: 'this step waits for the step 9.9, and no group holds that step' },
-			{ planPath, step: '1.1', fault: 'this step waits for the step 2.1 of the later group "B"' }
+			{ planPath, step: '1.1', fault: 'this step waits for the step 2.1 of the later group "B"' },
+			{ planPath, step: '', fault: 'the group "B" holds part of phase 1, and not the step "1.1"' }
 		]);
 	});
 });
@@ -204,8 +209,8 @@ describe('the files two steps of one stage write', () => {
 
 	test('answers no fault when the two writers sit in different groups', () => {
 		expect(faultsOfPlan({
-			steps: twoWriters,
-			block: { groups: [{ name: 'A', steps: ['1.1'] }, { name: 'B', steps: ['1.2'] }], dependencies: {} }
+			steps: [{ step: '1.1', files: [sharedFile] }, { step: '2.1', files: [sharedFile] }],
+			block: { groups: [{ name: 'A', steps: ['1.1'] }, { name: 'B', steps: ['2.1'] }], dependencies: {} }
 		})).toEqual([]);
 	});
 
@@ -360,6 +365,175 @@ describe('a step number that is not digits and dots', () => {
 	});
 });
 
+describe('a group that holds part of a phase', () => {
+	test('answers a fault that names the group, the phase and the steps it leaves out when a group holds part of a phase', () => {
+		expect(faultsOf({
+			groups: [
+				{ name: 'A', steps: ['1.1'] },
+				{ name: 'B', steps: ['2.1', '2.2'] },
+				{ name: 'C', steps: ['2.3', '2.4'] }
+			],
+			dependencies: {}
+		})).toEqual([
+			{ planPath, step: '', fault: 'the group "B" holds part of phase 2, and not the steps "2.3" and "2.4"' },
+			{ planPath, step: '', fault: 'the group "C" holds part of phase 2, and not the steps "2.1" and "2.2"' }
+		]);
+	});
+
+	test('answers no fault when each group holds whole phases', () => {
+		expect(faultsOf({
+			groups: [
+				{ name: 'A', steps: ['1.1', '1.2'] },
+				{ name: 'B', steps: ['2.1', '2.2', '3.1'] }
+			],
+			dependencies: {}
+		})).toEqual([]);
+	});
+
+	test('answers the fault of the stated step alone when no group holds a step of the phase', () => {
+		expect(faultsOfPlan({
+			steps: [{ step: '2.1' }, { step: '2.2' }, { step: '2.3' }],
+			block: { groups: [{ name: 'A', steps: ['2.1', '2.2'] }], dependencies: {} }
+		})).toEqual([{ planPath, step: '2.3', fault: 'the prose states this step, and no group of the execution block holds it' }]);
+	});
+});
+
+describe('a step under the heading of a phase', () => {
+	const faultsUnder = (lines) => faultsOfPlanText({
+		planText: planTextOf({ steps: lines }),
+		block: { groups: [{ name: 'A', steps: ['1.1', '2.1', '2.2', '2.3'].filter((step) => lines.some((line) => line.includes(`Step ${step}:`))) }], dependencies: {} }
+	});
+
+	test('answers a fault when a step is under the heading of another phase', () => {
+		expect(faultsUnder(['### Phase 3: the third phase\n', stepTextOf({ step: '2.3' })]))
+			.toEqual([{ planPath, step: '2.3', fault: 'this step is under the heading of phase 3, and its number states phase 2' }]);
+	});
+
+	test('answers no fault when a step is under no phase heading', () => {
+		expect(faultsUnder([stepTextOf({ step: '2.3' })])).toEqual([]);
+	});
+
+	test('answers no fault when each step is under the nearest heading of its own phase', () => {
+		expect(faultsUnder([
+			'### Phase 1: the first phase\n',
+			stepTextOf({ step: '1.1' }),
+			'#### Phase 1 Outcome\n',
+			'### Phase 2: the second phase\n',
+			stepTextOf({ step: '2.1' })
+		])).toEqual([]);
+	});
+
+	test('answers no fault when a phase heading of another number sits inside a code fence', () => {
+		expect(faultsUnder([
+			'### Phase 2: the second phase\n',
+			stepTextOf({ step: '2.1', note: '```markdown\n### Phase 3: an example\n```\n' }),
+			stepTextOf({ step: '2.2' })
+		])).toEqual([]);
+	});
+});
+
+describe('a group of two or more phases that writes more files than the cap', () => {
+	const filesOf = ({ prefix, count }) => Array.from({ length: count }, (unused, index) => `src/${prefix}/file-${index}.js`),
+		faultsOfGroup = (steps) => faultsOfSteps({ steps });
+
+	test('answers a fault that names the group, its phases, its file count and the cap when two phases write 55 files', () => {
+		expect(faultsOfGroup([
+			{ step: '1.1', files: filesOf({ prefix: 'one', count: 30 }) },
+			{ step: '2.1', files: filesOf({ prefix: 'two', count: 25 }) }
+		])).toEqual([{
+			planPath,
+			step: '',
+			fault: 'the group "A" holds the phases 1 and 2, which write 55 files, more than the cap of 50 files (CLAUDE_WORKFLOW_GROUP_FILES)'
+		}]);
+	});
+
+	test('answers a fault that lists three phases in ascending number', () => {
+		expect(faultsOfGroup([
+			{ step: '4.1', files: filesOf({ prefix: 'four', count: 30 }) },
+			{ step: '5.1', files: filesOf({ prefix: 'five', count: 20 }) },
+			{ step: '8.1', files: filesOf({ prefix: 'eight', count: 18 }) }
+		])).toEqual([{
+			planPath,
+			step: '',
+			fault: 'the group "A" holds the phases 4, 5 and 8, which write 68 files, more than the cap of 50 files (CLAUDE_WORKFLOW_GROUP_FILES)'
+		}]);
+	});
+
+	test('answers no fault when one phase alone writes 60 files', () => {
+		expect(faultsOfGroup([
+			{ step: '1.1', files: filesOf({ prefix: 'one', count: 30 }) },
+			{ step: '1.2', files: filesOf({ prefix: 'two', count: 30 }) }
+		])).toEqual([]);
+	});
+
+	test('answers no fault when two phases write 50 distinct files, the cap itself', () => {
+		expect(faultsOfGroup([
+			{ step: '1.1', files: filesOf({ prefix: 'one', count: 25 }) },
+			{ step: '2.1', files: filesOf({ prefix: 'two', count: 25 }) }
+		])).toEqual([]);
+	});
+
+	test('answers no fault when two phases share one file and write 50 distinct files, because the shared file counts once', () => {
+		expect(faultsOfPlan({
+			steps: [
+				{ step: '1.1', files: [...filesOf({ prefix: 'one', count: 29 }), 'src/shared.js'] },
+				{ step: '2.1', files: [...filesOf({ prefix: 'two', count: 20 }), 'src/shared.js'] }
+			],
+			block: { groups: [{ name: 'A', steps: ['1.1', '2.1'] }], dependencies: { '2.1': ['1.1'] } }
+		})).toEqual([]);
+	});
+});
+
+describe('the files a step uses', () => {
+	const notInTheTree = () => false;
+
+	test('answers a fault that names the file and the writer when a step uses a file that a step of a later phase writes', () => {
+		expect(faultsOfSteps({
+			steps: [
+				{ step: '1.2', used: ['src/format-salutation.js'] },
+				{ step: '2.1', files: ['src/format-salutation.js'] }
+			]
+		})).toEqual([{ planPath, step: '1.2', fault: 'this step uses the file "src/format-salutation.js", and the step 2.1 of the later phase 2 writes it' }]);
+	});
+
+	test('answers a fault when a step uses a path that is not in the tree and that no step writes', () => {
+		expect(faultsOfSteps({
+			steps: [{ step: '2.1' }, { step: '3.1', used: ['src/fromat-greeting.js'] }],
+			pathExists: notInTheTree
+		})).toEqual([{
+			planPath,
+			step: '3.1',
+			fault: 'this step uses the file "src/fromat-greeting.js", which is not in the tree, and no step of this phase or of an earlier phase writes it'
+		}]);
+	});
+
+	test('answers no fault when a step uses a path that a step of an earlier phase creates', () => {
+		expect(faultsOfSteps({
+			steps: [{ step: '2.1', files: ['src/format-salutation.js'] }, { step: '3.1', used: ['src/format-salutation.js'] }],
+			pathExists: notInTheTree
+		})).toEqual([]);
+	});
+
+	test('answers no fault when a step uses a path that is in the tree and that no step writes', () => {
+		expect(faultsOfSteps({ steps: [{ step: '1.1', used: ['package.json'] }] })).toEqual([]);
+	});
+
+	test('answers the later-phase fault alone when only a later phase writes a path that is not in the tree', () => {
+		expect(faultsOfSteps({
+			steps: [{ step: '1.2', used: ['src/format-salutation.js'] }, { step: '2.1', files: ['src/format-salutation.js'] }],
+			pathExists: notInTheTree
+		})).toEqual([{ planPath, step: '1.2', fault: 'this step uses the file "src/format-salutation.js", and the step 2.1 of the later phase 2 writes it' }]);
+	});
+
+	test('asks the tree about the used path through the port it is given', () => {
+		const pathExists = jest.fn(() => true);
+
+		faultsOfSteps({ steps: [{ step: '1.1', used: ['package.json'] }], pathExists });
+
+		expect(pathExists).toHaveBeenCalledWith('package.json');
+	});
+});
+
 describe('the plan that passes every check', () => {
 	const planText = [
 		'# A plan of the readers',
@@ -429,6 +603,6 @@ describe('the plan that passes every check', () => {
 	};
 
 	test('answers no fault for a plan whose sidecar, prose and count all agree', () => {
-		expect(validatePlan({ planPath, planText, block })).toEqual([]);
+		expect(validatePlan({ planPath, planText, block, groupFileCap: 50, pathExists: inTheTree })).toEqual([]);
 	});
 });

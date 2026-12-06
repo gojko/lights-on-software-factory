@@ -3,6 +3,8 @@ import { basename, dirname, join } from 'node:path';
 
 import { buildRunShape } from '../src/generator/build-run-shape.js';
 import { completedStepsOf } from '../src/generator/completed-steps-of.js';
+import { deriveExecutionPlan } from '../src/generator/derive-execution-plan.js';
+import { groupFileCap } from '../src/generator/group-file-cap.js';
 import { readExecutionPlan } from '../src/generator/read-execution-plan.js';
 import { readProgressLines } from '../src/generator/read-progress-lines.js';
 import { streamsOf } from '../src/generator/streams-of.js';
@@ -21,13 +23,17 @@ const USAGE = 'generate-workflow: name the plan to convert, for example: node .c
 	},
 	lineOf = ({ planPath, step, fault }) => step === '' ? `${planPath}: ${fault}` : `${planPath} step ${step}: ${fault}`,
 	sidecarPathOf = (planPath) => `${planPath.replace(MARKDOWN_SUFFIX, '')}.plan.json`,
-	executionPlanOf = (planPath) => {
+	executionPlanOf = ({ planPath, planText, cap }) => {
 		const path = sidecarPathOf(planPath);
 
-		if (!existsSync(path)) {
-			throw new Error(lineOf({ planPath, step: '', fault: `${path} is absent, and a run has no shape` }));
+		return existsSync(path)
+			? { block: readExecutionPlan({ path, text: textOf(path) }), absentSidecar: '' }
+			: { block: deriveExecutionPlan({ planText, groupFileCap: cap }), absentSidecar: path };
+	},
+	sidecarWrittenAt = ({ absentSidecar, block }) => {
+		if (absentSidecar !== '') {
+			writeFileSync(absentSidecar, `${JSON.stringify(block, null, '\t')}\n`);
 		}
-		return readExecutionPlan({ path, text: textOf(path) });
 	},
 	artefactPathOf = (planPath) => `${planPath.replace(MARKDOWN_SUFFIX, '')}.progress.jsonl`,
 	recordOf = (planPath) => {
@@ -56,13 +62,16 @@ const USAGE = 'generate-workflow: name the plan to convert, for example: node .c
 		return path;
 	},
 	generatedOf = (planPath) => {
-		const planText = textOf(planPath),
-			block = executionPlanOf(planPath),
-			faults = validatePlan({ planPath, planText, block });
+		const cap = groupFileCap(process.env),
+			planText = textOf(planPath),
+			{ block, absentSidecar } = executionPlanOf({ planPath, planText, cap }),
+			faults = validatePlan({ planPath, planText, block, groupFileCap: cap, pathExists: existsSync });
 
-		return faults.length === 0
-			? { out: writtenAt({ planPath, planText, block }), error: '', status: 0 }
-			: { out: '', error: faults.map(lineOf).join('\n'), status: 1 };
+		if (faults.length > 0) {
+			return { out: '', error: faults.map(lineOf).join('\n'), status: 1 };
+		}
+		sidecarWrittenAt({ absentSidecar, block });
+		return { out: writtenAt({ planPath, planText, block }), error: '', status: 0 };
 	},
 	answerOf = ([planPath]) => {
 		if (planPath === undefined) {

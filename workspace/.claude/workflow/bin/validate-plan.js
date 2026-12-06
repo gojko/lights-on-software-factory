@@ -1,5 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 
+import { deriveExecutionPlan } from '../src/generator/derive-execution-plan.js';
+import { groupFileCap } from '../src/generator/group-file-cap.js';
 import { readExecutionPlan } from '../src/generator/read-execution-plan.js';
 import { streamsOf } from '../src/generator/streams-of.js';
 import { validatePlan } from '../src/generator/validate-plan.js';
@@ -16,16 +18,23 @@ const USAGE = 'validate-plan: name the plan to check, for example: node .claude/
 	},
 	lineOf = ({ planPath, step, fault }) => step === '' ? `${planPath}: ${fault}` : `${planPath} step ${step}: ${fault}`,
 	sidecarPathOf = (planPath) => `${planPath.replace(MARKDOWN_SUFFIX, '')}.plan.json`,
-	executionPlanOf = (planPath) => {
+	executionPlanOf = ({ planPath, planText, cap }) => {
 		const path = sidecarPathOf(planPath);
 
-		if (!existsSync(path)) {
-			throw new Error(lineOf({ planPath, step: '', fault: `${path} is absent, and a run has no shape` }));
-		}
-		return readExecutionPlan({ path, text: textOf(path) });
+		return existsSync(path)
+			? readExecutionPlan({ path, text: textOf(path) })
+			: deriveExecutionPlan({ planText, groupFileCap: cap });
 	},
 	checkedOf = (planPath) => {
-		const faults = validatePlan({ planPath, planText: textOf(planPath), block: executionPlanOf(planPath) });
+		const cap = groupFileCap(process.env),
+			planText = textOf(planPath),
+			faults = validatePlan({
+				planPath,
+				planText,
+				block: executionPlanOf({ planPath, planText, cap }),
+				groupFileCap: cap,
+				pathExists: existsSync
+			});
 
 		return faults.length === 0
 			? { out: `${planPath}: no fault`, error: '', status: 0 }

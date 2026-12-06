@@ -10,7 +10,8 @@ decides: when a workflow is right, how the groups of a plan are shaped, how to
 watch a run and how a resume behaves.
 
 **It states no script.** The generator writes every script, and its tests prove
-it. This command applies to the `Workflow` tool, not to a single `Agent`.
+it. `.claude/workflow/README.md` states what each entry is for and where its
+rules live. This command applies to the `Workflow` tool, not to a single `Agent`.
 
 ## Arguments
 
@@ -25,8 +26,8 @@ each do one thing.
 
 - **It is not for exploring.** A step whose files are unknown cannot be bounded,
   and its worker will reach outside its lane.
-- **A plan whose steps name no file is not ready.** The validator reports each
-  such step. Complete the plan with `/plan-execution` first.
+- **A plan whose steps name no file is not ready.** Complete the plan with
+  `/plan-execution` first.
 - **It is not for one agent.** One `Agent` call costs less and reports more.
 - **The user must have opted in.** The `Workflow` tool description states what
   counts. A task that would only gain speed from parallel agents is not an
@@ -36,38 +37,24 @@ each do one thing.
 
 ## The generator writes the script
 
-A plan has three files with one name: `plans/<plan>.md` (the prose),
-`plans/<plan>.plan.json` (the groups and dependencies) and
-`plans/<plan>.progress.jsonl` (the record of every run). Run every entry from the
-project root:
+From the project root:
 
 ```
 node .claude/workflow/bin/validate-plan.js plans/<plan>.md
 node .claude/workflow/bin/generate-workflow.js plans/<plan>.md
 ```
 
-The validator reports every structural fault of the plan, including an absent
-sidecar. It exits 0 and prints one line for a plan with no fault. The generator
-runs the same check first, then writes the script beside the plan, as
-`plans/<plan>.workflow.mjs`, and prints its path. Pass that path to the Workflow
-tool as `scriptPath`. The script is in the workspace, so the tool can load it.
-`.gitignore` names `*.workflow.mjs`, so **the script never enters the
-repository.** A plan with a fault gets the faults and no script.
-
-**The generator sends only the steps the progress file does not record as
-complete**, and it writes the groups of THIS run beside the plan, to
-`plans/<plan>.groups.json` (also git-ignored), which the first poll reads.
-
-**Never write a script by hand.** The generator holds the retry wrapper, the
-answer schemas, the stages of a group, the gate placement, the barrier, the check
-agent and the restart. Run the generated script with the `Workflow` tool.
-
-- `.claude/workflow/README.md` states the notation, the faults, the recording
-  rules and a worked example.
-- `/plan-execution` states the notation where a plan is written.
+- **The validator says whether the plan can run.** Each line it prints is a
+  fault to repair in the plan, or a reason to send the plan back to
+  `/plan-execution`.
+- **The generator writes the script of the next run and prints its path.** Pass
+  that path to the Workflow tool as `scriptPath`. A plan with no sidecar gets the
+  derived one. A plan that ran before gets a script of the steps that are not
+  complete yet, so running the generator again is how a run continues.
+- **Never write a script by hand.** The generator holds the retry wrapper, the
+  answer schemas, the stages, the gates, the barrier, the check and the restart.
 - **Where a plan needs a shape the notation cannot state, say so in the plan and
-  stop.** The reader refuses an invented key. The README states how a new shape
-  enters the notation.
+  stop.** The README states how a new shape enters the notation.
 
 ---
 
@@ -83,52 +70,34 @@ asks whether each claim of the run is true.
 | The gate        | `workflow-gate`   | `make workflow-serial-gate`, or `make workflow-final-gate` at the end |
 | The check agent | `workflow-check`  | nothing that writes; it reads the tree and the claims                 |
 
-**One gate role holds two positions.** A serial gate runs between two groups; the
-barrier runs once, after the last group. The prompt gives the gate the goal NAME,
-and the gate definition holds the one way to run it, so no agent chooses a
-command.
-
-**The two make goals hold the whole method of a gate.** Read their prerequisites and recipes in
-`makefile` to see what each one covers. Make them wider there, never in a plan.
-
-**A worker owns the files it was given, not the state of the tree.** Whether the
-tree is green is the gate's question, asked once over the merged result. That is
-what makes a workflow fast.
-
-**The Bash regulator enforces the boundaries.** `.claude/workflow/bin/regulate.js`
-reads `agent_type` from the hook payload and refuses each role the commands it
-may not run, whatever a prompt says. `/regulator --agent workflow-worker
-<command>` traces one decision.
-
-### The definitions
-
-They live in `.claude/agents/`: `workflow-worker.md`, `workflow-gate.md` and
-`workflow-check.md`.
-
-- **A role rule is read from its definition**, and this document does not restate
-  it. Correct the definition, and every later agent reads the correction.
-- **A definition is read at session start.** A session that edits one cannot use
-  the edit: start a new session. A wrong agent name fails loudly before the run
-  starts anything.
+- **The two make goals hold the whole method of a gate.** `makefile` states what
+  each one covers. Make them wider there, never in a plan.
+- **A worker owns the files it was given, not the state of the tree.** Whether
+  the tree is green is the gate's question, asked once over the merged result.
+  That is what makes a workflow fast.
+- **The regulator enforces the boundaries.** `.claude/workflow/bin/regulate.js`
+  refuses each role the commands it may not run, whatever a prompt says.
+  `/regulator --agent workflow-worker <command>` traces one decision.
+- **A role rule is read from its definition** in `.claude/agents/`, and this
+  document does not restate it. A definition is read at session start: a session
+  that edits one cannot use the edit.
 
 ---
 
-## The groups are a judgement of the plan author
+## The groups are derived
 
-**A group exists so that the tree is green at its end.** It is the smallest set
-of steps after which a gate can answer green, so the groups ARE the gate
-placement.
+One gate runs after each group, so the groups of the sidecar decide where the
+tree is proved.
 
-- **A group may hold two steps that depend on each other.** A step that renames a
-  function leaves the tree red, and the step that moves the callers closes it. No
-  gate can answer green between the two, so both are in one group.
-- **The stages of a group are derived from the dependencies** and never written.
-  No gate runs between two stages.
-- **Two steps run at one time only when neither waits for the other and they
-  touch disjoint files.** When in doubt about a shared file, make the second step
-  wait for the first.
-- **No step names a make goal.** The gates run the two goals, and the gates are
-  not steps. The validator refuses a step body that names a build command.
+- **A group holds whole phases**, and `/plan-execution` promises that the tree is
+  green after each phase. A gate therefore always sits where the tree can be
+  green.
+- **The sidecar is derived, and a person can change it.** A large group runs
+  more steps at one time, and a red gate after it covers more steps. Split it by
+  hand, or set `CLAUDE_WORKFLOW_GROUP_FILES` for the session, before you generate
+  the script. The README states how the groups are derived.
+- **No gate runs between two stages of a group.** The stages come from the
+  dependencies, which come from the file lists of the steps.
 
 ---
 
@@ -136,7 +105,7 @@ placement.
 
 - **When the run starts, start a check that reports progress every 10 minutes**
   and says whether the run is blocked. The mechanism is `/loop 10m <what to
-check>`.
+  check>`.
 - **Never a `sleep`.** The regulator refuses a long `sleep` and a loop that can
   end only on the clock.
 - **The poll is one command; never write a script for it:**
@@ -146,33 +115,23 @@ check>`.
   ```
 
   The transcript directory is
-  `~/.claude/projects/<project>/subagents/workflows/wf_<id>`. One run of the
-  entry appends to `plans/<plan>.progress.jsonl` every record the journal holds
-  and the progress file does not, and prints the live state: the step the run
-  reached, each live agent, and a stuck agent marked `STUCK` (exit 1).
-
-- **The append is idempotent.** A second poll appends nothing, and a missed poll
-  loses nothing. No agent of a run writes a record; the entry derives every line
-  from what the agents answered.
+  `~/.claude/projects/<project>/subagents/workflows/wf_<id>`. Run it at every
+  check: a second poll appends nothing, and a missed poll loses nothing.
+- **A dead agent is not a hung agent.** The retry wrapper starts a dead agent
+  again. An agent that stops writing keeps the run waiting: the poll marks it
+  `STUCK` and exits non-zero. Stop the run, prove the tree by hand, and start the
+  run again.
 - **At the end, state the outcome once**: `--ended completed`, `--ended halted` or
   `--ended stopped`, with `--said "<the reason>"` where there is one.
-- **`node .claude/workflow/bin/show-progress.js plans/<plan>.md`** prints the
-  status of the plan and writes nothing unless `--out <path>` names a file.
-  `--lessons` prints what the runs learned: blockers, deviations, defects, gate
-  summaries, claims that did not hold and plan faults.
-- **Read the answers of a run through `show-progress.js --lessons`, never through a script.** 
-  Record the run first, then print the lessons. The task
-  output and `journal.jsonl` are raw; a script over them reads only the fields
-  it names, and it misses a gate repair or a step that wrote outside its task.
-- **A hung agent is not a dead agent.** The retry wrapper starts a dead agent
-  again; an agent that stops writing keeps the run waiting. Stop the run, prove
-  the tree by hand, and start the run again.
+- **Read the answers of a run through
+  `node .claude/workflow/bin/show-progress.js plans/<plan>.md --lessons`, never
+  through a script.** Record the run first. The task output and `journal.jsonl`
+  are raw; a script over them reads only the fields it names, and it misses a gate
+  repair or a step that wrote outside its task.
 - **After the run completes, run
   `node .claude/workflow/bin/measure-run.js <transcript directory>` and report
-  what it answers**: the wall clock, the time the model held, the time the tools
-  held, the tool calls and the tokens, for each agent and in total. Propose
-  optimisations from that report, never from a guess. A figure of it is a
-  measurement of one machine at one moment, not a budget.
+  what it answers.** Propose optimisations from that report, never from a guess.
+  A figure of it is a measurement of one machine at one moment, not a budget.
 
 ### Resuming
 
@@ -185,10 +144,8 @@ completed.
 
 **The cache key is the prompt and the options, and nothing a prompt merely points
 at.** An agent whose prompt did not change replays its old answer even when the
-plan file changed. That is why the generator puts the whole task body inside the
-prompt. A definition file is not part of the key either.
+plan file changed. A definition file is not part of the key either.
 
 **A restart regenerates the script; nothing rests on the resume cache.** Run the
-generator again over the plan. A restart leads with one gate that proves the tree
-the stopped run left behind and records no step; a fresh run has no gate in front
-of it.
+generator again over the plan. Its script starts with a gate that proves the tree
+the stopped run left behind.

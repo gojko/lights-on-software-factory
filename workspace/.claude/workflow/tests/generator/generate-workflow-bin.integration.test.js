@@ -11,14 +11,15 @@ const ENTRY = join(import.meta.dirname, '..', '..', 'bin', 'generate-workflow.js
 	ENV = { ...process.env, CLAUDE_TRANSIENT_DIR: TRANSIENT },
 	DIRECTORY = mkdtempSync(join(tmpdir(), 'generate-workflow-bin-')),
 	PLAN = join(DIRECTORY, 'a-plan.md'),
-	runOf = ({ entry, given }) => spawnSync(process.execPath, [entry, ...given], { encoding: 'utf8', env: ENV }),
+	CAPPED_PLAN = join(DIRECTORY, 'capped-plan.md'),
+	runOf = ({ entry, given, env = ENV }) => spawnSync(process.execPath, [entry, ...given], { encoding: 'utf8', env }),
 	firstEventOf = (planPath) => {
 		const first = readFileSync(planPath.replace(/\.md$/u, '.progress.jsonl'), 'utf8').split('\n').find((one) => one !== '') ?? '{}';
 
 		return (JSON.parse(first)).event ?? {};
 	};
 
-writeFileSync(PLAN, [
+const PLAN_TEXT = [
 	'## Implementation Plan',
 	'',
 	...['1.1', '1.2'].flatMap((step) => [
@@ -33,8 +34,12 @@ writeFileSync(PLAN, [
 		'**Files to delete**: `none`',
 		''
 	])
-].join('\n'));
+].join('\n');
+
+writeFileSync(PLAN, PLAN_TEXT);
 writeFileSync(join(DIRECTORY, 'a-plan.plan.json'), JSON.stringify({ groups: [{ name: 'A', steps: ['1.1', '1.2'] }], dependencies: {} }));
+writeFileSync(CAPPED_PLAN, PLAN_TEXT);
+writeFileSync(join(DIRECTORY, 'capped-plan.plan.json'), JSON.stringify({ groups: [{ name: 'A', steps: ['1.1', '1.2'] }], dependencies: {} }));
 
 afterAll(() => {
 	rmSync(DIRECTORY, { recursive: true, force: true });
@@ -55,6 +60,18 @@ describe('node .claude/workflow/bin/generate-workflow.js, run as a process', () 
 		expect(answer.status).toEqual(1);
 		expect(answer.stdout).toEqual('');
 		expect(answer.stderr).toContain('node .claude/workflow/bin/generate-workflow.js plans/');
+	});
+
+	test('exits one and names the variable when CLAUDE_WORKFLOW_GROUP_FILES is not a positive whole number', () => {
+		const answer = runOf({ entry: ENTRY, given: [CAPPED_PLAN], env: { ...ENV, CLAUDE_WORKFLOW_GROUP_FILES: 'abc' } });
+
+		expect(answer).toEqual(expect.objectContaining({
+			status: 1,
+			stdout: '',
+			stderr: 'CLAUDE_WORKFLOW_GROUP_FILES is "abc", and the cap of files for each group is a positive whole number\n'
+		}));
+		expect(existsSync(join(DIRECTORY, 'capped-plan.workflow.mjs'))).toEqual(false);
+		expect(existsSync(join(DIRECTORY, 'capped-plan.groups.json'))).toEqual(false);
 	});
 
 	test('writes a groups file that bin/record-progress.js reads, so the runStarted line holds the groups the generator computed', () => {
