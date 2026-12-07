@@ -1,6 +1,9 @@
 import { deriveStages } from './derive-stages.js';
+import { isMarker, markerUseFaults } from './marker-use-faults.js';
 import { readFileList } from './read-file-list.js';
 import { readStepFiles } from './read-step-files.js';
+import { undeclaredPathFaults } from './undeclared-path-faults.js';
+import { undeclaredStepFaults } from './undeclared-step-faults.js';
 
 const TOTAL_LINE = /^\*\*Total\b/u,
 	STATED_COUNT = /(\d+)\s+steps\b/u,
@@ -220,13 +223,14 @@ const TOTAL_LINE = /^\*\*Total\b/u,
 		return steps.flatMap(({ step, body }) => usesOfStep(body).flatMap((file) => laterWritersOf({ step, file, writers })
 			.map((one) => ({ step, fault: `this step uses the file "${file}", and the step ${one.step} of the later phase ${phaseOf(one.step)} writes it` }))));
 	},
-	absentUseFaults = ({ steps, pathExists }) => {
+	absentUseFaults = ({ steps, pathExists, transientDir }) => {
 		const writers = writersOfPlan(steps),
 			isWrittenUpTo = ({ step, file }) =>
 				writers.some((one) => phaseOf(one.step) <= phaseOf(step) && one.files.includes(file));
 
 		return steps.flatMap(({ step, body }) => usesOfStep(body)
-			.filter((file) => laterWritersOf({ step, file, writers }).length === 0 && !isWrittenUpTo({ step, file }) && !pathExists(file))
+			.filter((file) => !isMarker({ path: file, transientDir }) && laterWritersOf({ step, file, writers }).length === 0
+				&& !isWrittenUpTo({ step, file }) && !pathExists(file))
 			.map((file) => ({ step, fault: `this step uses the file "${file}", which is not in the tree, and no step of this phase or of an earlier phase writes it` })));
 	},
 	codeLineFlagsOf = (lines) => {
@@ -263,9 +267,9 @@ const TOTAL_LINE = /^\*\*Total\b/u,
 
 /**
  * Every check of a plan, in the order the checks run. Each one takes the whole
- * object `{ planText, steps, block, groupFileCap, pathExists }` and answers the
- * faults it finds, so a reader counts the checks of the module by the length
- * of this array.
+ * object `{ planText, steps, block, groupFileCap, pathExists, transientDir }`
+ * and answers the faults it finds, so a reader counts the checks of the module
+ * by the length of this array.
  *
  * The block alone answers four: a step that two groups hold, a dependency that
  * names a step no group holds, a dependency that points at a step of a later
@@ -303,7 +307,16 @@ const TOTAL_LINE = /^\*\*Total\b/u,
  * group of one phase never is. A step that uses a file that a step of a later
  * phase writes is a fault. A used path that is not in the tree, and that no
  * step of the same or an earlier phase writes, is a fault, unless the
- * later-phase check already names it for that step.
+ * later-phase check already names it for that step, or it is a marker.
+ *
+ * The next check answers a step whose body names a path that an earlier step
+ * writes, where the step neither writes that file nor lists it under
+ * `Files used`; `undeclared-path-faults.js` states the match. The check after
+ * it answers a step whose body names the number of an earlier step, where the
+ * two steps share no file; `undeclared-step-faults.js` states the match. The
+ * last check answers a step that uses a marker, a path under `transientDir`,
+ * that no step of the plan writes, whether or not the marker is on disk;
+ * `marker-use-faults.js` states the rule.
  *
  * A fault of the whole plan states an empty step, because it sits at no step.
  * The stage check answers nothing for a group whose dependencies hold a cycle,
@@ -327,5 +340,8 @@ export const planChecks = [
 	phaseHeadingFaults,
 	groupFileCapFaults,
 	laterPhaseUseFaults,
-	absentUseFaults
+	absentUseFaults,
+	undeclaredPathFaults,
+	undeclaredStepFaults,
+	markerUseFaults
 ];

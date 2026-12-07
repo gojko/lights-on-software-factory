@@ -10,6 +10,7 @@ import { readProgressLines } from '../src/generator/read-progress-lines.js';
 import { streamsOf } from '../src/generator/streams-of.js';
 import { validatePlan } from '../src/generator/validate-plan.js';
 import { writeScript } from '../src/generator/write-script.js';
+import { transientDir } from '../src/transient-dir.js';
 
 const USAGE = 'generate-workflow: name the plan to convert, for example: node .claude/workflow/bin/generate-workflow.js plans/a-plan.md',
 	MARKDOWN_SUFFIX = /\.md$/u,
@@ -65,7 +66,7 @@ const USAGE = 'generate-workflow: name the plan to convert, for example: node .c
 		const cap = groupFileCap(process.env),
 			planText = textOf(planPath),
 			{ block, absentSidecar } = executionPlanOf({ planPath, planText, cap }),
-			faults = validatePlan({ planPath, planText, block, groupFileCap: cap, pathExists: existsSync });
+			faults = validatePlan({ planPath, planText, block, groupFileCap: cap, pathExists: existsSync, transientDir: transientDir(process.env) });
 
 		if (faults.length > 0) {
 			return { out: '', error: faults.map(lineOf).join('\n'), status: 1 };

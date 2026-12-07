@@ -70,7 +70,9 @@ The transient directory holds the gate logs, the regulator debug input and the
 scratch scripts an agent writes; the script and the groups file of a run are
 beside the plan. `src/transient-dir.js` reads `CLAUDE_TRANSIENT_DIR`, with
 `/tmp/claude-transient` as the default. Set the variable for the whole Claude
-Code session, or the readers look in different places.
+Code session, or the readers look in different places. The directory also holds
+the markers of side effects, under `<transient dir>/<plan name>/`, which the
+step lists name; `/plan-execution` states the rule.
 
 ## What a run does
 
@@ -123,7 +125,10 @@ A step body states three write lists (`**Files to create**`,
 `**Files to modify**`, `**Files to delete**`), whose union is the file boundary
 of the step, and an optional `**Files used**` list: the files of other steps it
 imports, reads or needs. `src/generator/read-file-list.js` states the forms of a
-list.
+list. The validator compares the paths and the step numbers that a body names
+with its write lists and its `Files used` list
+(`src/generator/undeclared-path-faults.js`,
+`src/generator/undeclared-step-faults.js`).
 
 ### The derived sidecar
 
@@ -229,6 +234,11 @@ something the two fields cannot say:
 - `src/generator/derive-stages.js` — the stages of one group, in run order
 - `src/generator/validate-plan.js` — every structural fault of a plan
 - `src/generator/plan-checks.js` — every check of a plan, as one array
+- `src/generator/undeclared-path-faults.js` — a path that a step body names,
+  which an earlier step writes and the step does not list
+- `src/generator/undeclared-step-faults.js` — the number of an earlier step that
+  a step body names, where the two steps share no file
+- `src/generator/marker-use-faults.js` — a used marker that no step writes
 - `src/generator/build-run-shape.js` — the groups and stages this run sends,
   without the steps already complete
 - `src/generator/write-script.js` — the workflow script of one plan, as text

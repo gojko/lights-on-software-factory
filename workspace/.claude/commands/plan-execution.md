@@ -61,6 +61,10 @@ expand–contract into phases that are each green:
 part of its number, the groups follow phase order, and a step may use only the
 files of its own phase or of an earlier one.
 
+The phase order gives an order only to the groups: the steps of all the phases
+in one group run at the same time, unless a file that two of them write or a
+`Files used` list gives them an order.
+
 Present the outline with AskUserQuestion and wait for approval. The user may
 reorder, merge, split, add or remove phases. That approval carries the green
 promise of each phase; no later pass asks about the groups.
@@ -162,7 +166,26 @@ run it again with `--replace`. Then run the check at the end.
   needs.** An import is a use. The list is optional and is not part of the file
   boundary, but it is the only way a step waits for a step that writes a
   different file: a used file it leaves out can start the step before that file
-  exists.
+  exists. A step whose body names a path that an earlier step writes lists that
+  path under `Files used`, and a step whose body names `Step <number>` of an
+  earlier step lists a file of that step, unless it writes that file itself; the
+  validator refuses a plan where it does not.
+- **A side effect that a later step needs gets a marker.** A step whose side
+  effect a later step needs (a process it runs, a service it configures, a
+  resource it makes) lists the marker `<transient dir>/<plan name>/<marker name>`
+  under `Files to create`, and each step that needs the side effect lists the
+  same path under `Files used`; the order then comes from the files, as for any
+  used file. `<transient dir>` is the value of `CLAUDE_TRANSIENT_DIR` of the
+  session (`/tmp/claude-transient` when it is not set), written in full;
+  `<plan name>` is the plan file name without `.md`; the marker name says what
+  the marker proves, with no step number:
+  `/tmp/claude-transient/plan-mail-domain/ses-domain.json`. A marker stands for
+  a side effect and never for a file: a step that needs a file of another step
+  lists that file, and a step that needs the side effect lists the marker, also
+  when it lists a file of that step for another reason. The worker role states
+  what the writer and the reader of a marker do, so a step body does not repeat
+  it. The validator refuses a used marker that no step of the plan writes, also
+  when it is on disk.
 - **A step body travels whole into the worker's prompt**, so it must read on its
   own: its goal, its file lists, its exact verification commands, and the exact
   heading of anything it expects the worker to look up (a `Gap 3`, a `Phase 2`,
@@ -202,7 +225,7 @@ you want:
   (`CLAUDE_WORKFLOW_GROUP_FILES`). A phase is never split, so the size of a phase
   decides how many steps one red gate covers.
 - **The order inside a group comes from the file lists**: two writers of one
-  file, and a step and the files it uses.
+  file, and a step and the files it uses. A marker is one of these files.
 - **A person can change the sidecar by hand**, for example to split a group. A
   sidecar that exists wins, and the validator checks it as it is written. The
   README states the format and the rules of the derivation.

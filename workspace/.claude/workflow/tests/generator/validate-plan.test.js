@@ -19,13 +19,15 @@ const planPath = 'plans/a-plan.md',
 		...used === undefined ? [] : ['**Files used**:', '', ...numberedOf(used), '']
 	].join('\n'),
 	inTheTree = () => true,
+	defaultTransientDir = '/tmp/claude-transient',
 	planTextOf = ({ steps, tail = '' }) => ['## Implementation Plan', '', ...steps, tail].join('\n'),
-	faultsOfPlanText = ({ planText, block, pathExists = inTheTree }) =>
-		validatePlan({ planPath, planText, block, groupFileCap: 50, pathExists }),
-	faultsOfPlan = ({ steps, block, tail = '', pathExists = inTheTree }) =>
-		faultsOfPlanText({ planText: planTextOf({ steps: steps.map(stepTextOf), tail }), block, pathExists }),
-	faultsOfSteps = ({ steps, tail = '', pathExists = inTheTree }) =>
-		faultsOfPlan({ steps, tail, pathExists, block: { groups: [{ name: 'A', steps: steps.map((one) => one.step) }], dependencies: {} } }),
+	faultsOfPlanText = ({ planText, block, pathExists = inTheTree, transientDir = defaultTransientDir }) =>
+		validatePlan({ planPath, planText, block, groupFileCap: 50, pathExists, transientDir }),
+	faultsOfPlan = ({ steps, block, tail = '', pathExists = inTheTree, transientDir }) =>
+		faultsOfPlanText({ planText: planTextOf({ steps: steps.map(stepTextOf), tail }), block, pathExists, transientDir }),
+	oneGroupOf = (steps) => ({ groups: [{ name: 'A', steps: steps.map((one) => one.step) }], dependencies: {} }),
+	faultsOfSteps = ({ steps, tail = '', pathExists = inTheTree, transientDir }) =>
+		faultsOfPlan({ steps, tail, pathExists, transientDir, block: oneGroupOf(steps) }),
 	faultsOf = (block) => faultsOfPlan({
 		steps: [...new Set(block.groups.flatMap((group) => group.steps))].map((step) => ({ step })),
 		block
@@ -297,9 +299,24 @@ describe('a line number a step names in a file an earlier step writes', () => {
 
 	test('answers no fault for a step body that names a file and no line of it', () => {
 		expect(faultsOfPlan({
-			steps: [{ step: '1.1', files: ['tests/page.test.js'] }, reader('`tests/page.test.js` states the new words.\n')],
+			steps: [{ step: '1.1', files: ['tests/page.test.js'] }, { ...reader('`tests/page.test.js` states the new words.\n'), used: ['tests/page.test.js'] }],
 			block: twoGroups
 		})).toEqual([]);
+	});
+});
+
+describe('a path that a step body names', () => {
+	test('answers a fault that names the plan file when a step names a path that an earlier step writes and does not list it', () => {
+		expect(faultsOfSteps({
+			steps: [
+				{ step: '1.1', files: ['src/format-salutation.js'] },
+				{ step: '1.2', note: 'The greeting calls `src/format-salutation.js`.\n' }
+			]
+		})).toEqual([{
+			planPath,
+			step: '1.2',
+			fault: 'this step names the file "src/format-salutation.js", which the earlier step 1.1 writes, and its "Files used" list does not name "src/format-salutation.js"'
+		}]);
 	});
 });
 
@@ -531,6 +548,51 @@ describe('the files a step uses', () => {
 		faultsOfSteps({ steps: [{ step: '1.1', used: ['package.json'] }], pathExists });
 
 		expect(pathExists).toHaveBeenCalledWith('package.json');
+	});
+
+	describe('a marker in the transient directory', () => {
+		const marker = '/tmp/claude-transient/plan-mail-domain/ses-domain.json',
+			readerOfMarker = [{ step: '4.2' }, { step: '4.4', used: [marker] }],
+			markerFault = {
+				planPath,
+				step: '4.4',
+				fault: 'this step uses the marker "/tmp/claude-transient/plan-mail-domain/ses-domain.json", and no step of this phase or of an earlier phase writes it'
+			},
+			absentFault = {
+				planPath,
+				step: '4.4',
+				fault: 'this step uses the file "/tmp/claude-transient/plan-mail-domain/ses-domain.json", which is not in the tree, and no step of this phase or of an earlier phase writes it'
+			};
+
+		test('answers the fault of the marker alone when a step uses a marker that no step writes and that is not on disk', () => {
+			expect(faultsOfSteps({ steps: readerOfMarker, pathExists: notInTheTree })).toEqual([markerFault]);
+		});
+
+		test('answers the fault of the marker when an earlier run left the marker on disk', () => {
+			expect(faultsOfSteps({ steps: readerOfMarker, pathExists: inTheTree })).toEqual([markerFault]);
+		});
+
+		test('does not ask the tree about a used marker', () => {
+			const pathExists = jest.fn(() => true);
+
+			faultsOfSteps({ steps: readerOfMarker, pathExists });
+
+			expect(pathExists).not.toHaveBeenCalledWith(marker);
+		});
+
+		test('answers the fault of an absent used path for a path under the default directory when the transient directory is moved', () => {
+			expect(faultsOfSteps({ steps: readerOfMarker, pathExists: notInTheTree, transientDir: '/var/tmp/ct' })).toEqual([absentFault]);
+		});
+
+		test('answers the fault of an absent used path for a marker when no transient directory is given', () => {
+			expect(validatePlan({
+				planPath,
+				planText: planTextOf({ steps: readerOfMarker.map(stepTextOf) }),
+				block: oneGroupOf(readerOfMarker),
+				groupFileCap: 50,
+				pathExists: notInTheTree
+			})).toEqual([absentFault]);
+		});
 	});
 });
 

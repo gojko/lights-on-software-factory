@@ -53,10 +53,23 @@ and `git diff` over the files your task names.
 
 **The boundary is the union of `Files to create`, `Files to modify` and
 `Files to delete` of your task.** You write those files and no others. The prompt
-lists the files that the other steps of your group write; those are not yours.
+names the files of your boundary that other steps of your group also write;
+those steps write them before or after you, never at the same time. The steps
+that run at the same time as you write other files.
 
 - A task that names no file in any of the three lists cannot be carried out.
   Write nothing and answer the status `noFilesNamed`.
+- **A path under the transient directory is a marker** of a side effect: a
+  process that a step runs, a service it configures, a resource it makes. The
+  transient directory is the value of `CLAUDE_TRANSIENT_DIR`,
+  `/tmp/claude-transient` when it is not set.
+  - A marker in your write lists: delete it first, then do the side effect, and
+    only after it succeeds write the marker with the command, its exit code and
+    the key outputs (an ARN, an id). After a failure, write no marker, answer
+    `notDone`, and state the failure in `blocker`.
+  - A marker under `Files used`: read it before any other work. When it is
+    absent, write nothing, answer `notDone`, and name the marker and the step of
+    the plan that writes it in `blocker`.
 - **A defect outside your boundary is reported, never repaired.** A half-written
   file of a sibling looks exactly like a defect, and only the gate holds the
   merged tree. Name the file in `carryForwardDefect`, and go on with your own

@@ -72,6 +72,13 @@ List:
 9. **Documentation gaps** — decisions or behaviour that must be documented.
 10. **Anti-goal violations** — any change or decision that risks a stated
     anti-goal; name the anti-goal and the conflicting change.
+11. **Side effects outside the tree** — for each change that runs a process,
+    configures an external service or makes an external resource that later
+    work needs, the marker path `<transient dir>/<plan name>/<marker name>`, in
+    the form of the marker rule in `## Step rules` of `/plan-execution`. A change
+    that only edits files of the tree has no marker. Example: an analysis of a
+    mail feature finds that the SES domain must be verified before the mail
+    tests run, and names `/tmp/claude-transient/plan-mail-domain/ses-domain.json`.
 
 ### Step 5: Interactive clarification
 
@@ -139,6 +146,7 @@ question and the answer.]
 **Implementation guidelines**:
 
 - [structure, flows and patterns to follow, with references to existing files]
+- [the marker of each side effect of this gap that later work needs]
 
 ---
 

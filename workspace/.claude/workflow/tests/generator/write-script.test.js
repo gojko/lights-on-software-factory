@@ -317,7 +317,7 @@ describe('the run of the script', () => {
 	});
 
 	test('says that no other step writes a file where the step names none beside it', async () => {
-		expect(promptOf(await runOf(), 'step:1.2')[0].prompt).toContain('no other step of this group');
+		expect(promptOf(await runOf(), 'step:1.2')[0].prompt).toContain('No other step writes your files.');
 	});
 
 	test('says nothing about a restart on the first attempt of a step', async () => {

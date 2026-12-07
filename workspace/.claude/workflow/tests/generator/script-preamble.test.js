@@ -232,8 +232,14 @@ describe('the prompt of a step', () => {
 		expect(parts().stepPrompt({ step: aStep(['src/a.js', 'tests/a.test.js']), planPath: 'plans/a-plan.md' })).toContain('src/a.js, tests/a.test.js');
 	});
 
-	test('says that no other step writes a file when the step names none beside it', () => {
-		expect(parts().stepPrompt({ step: aStep(), planPath: 'plans/a-plan.md' })).toContain('no other step of this group');
+	test('says that the other steps of the group write the files it shares, never at the same time as it', () => {
+		expect(parts().stepPrompt({ step: aStep(['src/a.js', 'tests/a.test.js']), planPath: 'plans/a-plan.md' }))
+			.toContain('Other steps of this group also write these files, never at the same time as you: src/a.js, tests/a.test.js.');
+	});
+
+	test('says that no other step writes its files and that other steps run beside it when it shares no file', () => {
+		expect(parts().stepPrompt({ step: aStep(), planPath: 'plans/a-plan.md' }))
+			.toContain('No other step writes your files. Other steps can run at the same time and write other files.');
 	});
 
 	test('says which attempt this is when the attempt is not the first', () => {

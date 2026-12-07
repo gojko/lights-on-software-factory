@@ -87,10 +87,14 @@ say so; work nobody can reach is itself a finding.
 2. `git diff -- <the files the step owns>` for each step, or one `git diff` over
    the files of the whole run.
 
-A new file gives no diff; read it in full. Otherwise open a file only where the
-diff leaves you unsure, and read only the part you need (`Read` with `offset` and
-`limit`, or `grep` for other callers). A file that no step owns and no diff
-touches answers no claim; do not open it.
+A new file gives no diff; read it in full. A marker, a file under the transient
+directory (`CLAUDE_TRANSIENT_DIR`, `/tmp/claude-transient` when it is not set)
+that a step owns, is not in git, so `git status` and `git diff` do not show it;
+read it in full, because it is the proof of the side effect that the step claims,
+and a claim of `done` with no marker is `notHeld`. Otherwise open a file only
+where the diff leaves you unsure, and read only the part you need (`Read` with
+`offset` and `limit`, or `grep` for other callers). A file that no step owns and
+no diff touches answers no claim; do not open it.
 
 ## Prove that the plan agrees with itself
 

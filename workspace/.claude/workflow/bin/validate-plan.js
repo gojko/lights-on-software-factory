@@ -5,6 +5,7 @@ import { groupFileCap } from '../src/generator/group-file-cap.js';
 import { readExecutionPlan } from '../src/generator/read-execution-plan.js';
 import { streamsOf } from '../src/generator/streams-of.js';
 import { validatePlan } from '../src/generator/validate-plan.js';
+import { transientDir } from '../src/transient-dir.js';
 
 const USAGE = 'validate-plan: name the plan to check, for example: node .claude/workflow/bin/validate-plan.js plans/a-plan.md',
 	MARKDOWN_SUFFIX = /\.md$/u,
@@ -33,7 +34,8 @@ const USAGE = 'validate-plan: name the plan to check, for example: node .claude/
 				planText,
 				block: executionPlanOf({ planPath, planText, cap }),
 				groupFileCap: cap,
-				pathExists: existsSync
+				pathExists: existsSync,
+				transientDir: transientDir(process.env)
 			});
 
 		return faults.length === 0

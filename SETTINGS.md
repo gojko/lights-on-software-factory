@@ -40,7 +40,10 @@ Notes:
   two `//tmp/claude-transient/**` allow entries to match. In the container,
   only `/tmp` (and `$TMPDIR`) and the repository are mounted (see
   [CONTAINER.md](CONTAINER.md#what-the-run-command-sets)), so keep the
-  transient directory under one of them.
+  transient directory under one of them. The transient directory also holds the
+  markers of side effects, and a plan writes its marker paths with the value of
+  the variable, so also edit the marker paths of the plans that are not
+  complete.
 - Settings, hooks and agent definitions load at session start. Start a new
   session after you copy or change them.
 - The regulator refuses every Bash command when Claude Code runs with

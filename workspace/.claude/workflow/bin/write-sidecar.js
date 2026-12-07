@@ -6,6 +6,7 @@ import { readExecutionPlan } from '../src/generator/read-execution-plan.js';
 import { sidecarDifferences } from '../src/generator/sidecar-differences.js';
 import { streamsOf } from '../src/generator/streams-of.js';
 import { validatePlan } from '../src/generator/validate-plan.js';
+import { transientDir } from '../src/transient-dir.js';
 
 const USAGE = 'write-sidecar: name the plan, for example: node .claude/workflow/bin/write-sidecar.js plans/a-plan.md [--replace]',
 	REPLACE = '--replace',
@@ -42,7 +43,7 @@ const USAGE = 'write-sidecar: name the plan, for example: node .claude/workflow/
 		const cap = groupFileCap(process.env),
 			planText = textOf(planPath),
 			derived = deriveExecutionPlan({ planText, groupFileCap: cap }),
-			faults = validatePlan({ planPath, planText, block: derived, groupFileCap: cap, pathExists: existsSync }),
+			faults = validatePlan({ planPath, planText, block: derived, groupFileCap: cap, pathExists: existsSync, transientDir: transientDir(process.env) }),
 			path = sidecarPathOf(planPath);
 
 		if (faults.length > 0) {

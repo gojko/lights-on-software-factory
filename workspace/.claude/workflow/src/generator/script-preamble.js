@@ -155,8 +155,10 @@ const CHECK_SCHEMA = function ({ steps }) {
 };
 
 const stepPrompt = function ({ step, planPath, attempt }) {
-  const siblings =
-    (step.writtenAlsoBy || []).join(", ") || "no other step of this group";
+  const shared = (step.writtenAlsoBy || []).join(", ");
+  const siblings = shared
+    ? \`Other steps of this group also write these files, never at the same time as you: \${shared}.\`
+    : "No other step writes your files. Other steps can run at the same time and write other files.";
   const restart =
     attempt > 0
       ? \`\\n\\nThis is attempt \${attempt + 1}. The agent before you answered nothing.\`
@@ -170,7 +172,7 @@ const stepPrompt = function ({ step, planPath, attempt }) {
 
 Source: \${step.step} of \${planPath}, at lines \${step.from} to \${step.to}.
 
-The other steps of this group write these files: \${siblings}.\`;
+\${siblings}\`;
 };
 
 const gatePrompt = function ({ goal, planPath, sent, answers }) {
