@@ -120,3 +120,19 @@ It works in three passes, and stops twice for your approval:
 ## 3. `/execute <name>`
 
 Runs the plan. Use it to execute a development plan in a Claude code worklow.
+
+## 4. `/intent <brief description>`
+
+Optional utility, used to capture the intent to do something in detail before running impact analysis later.
+
+## 5. `/side-quest <brief description`
+
+Optional utility, used to capture an additional task identified during analysis or planning that should not go into the current plan,
+but does not justify spending time now on detailed impact or intent analysis. Similar to `/intent` but does not
+ask any questions now, just saves what's deductible from the current context.
+
+## 6. `/archive <name>`
+
+Optional utility, reconciles an executed plan with the current state of the source code, moves the prose of the plan into an archive directory
+and extracts follow-up plans and lessons learned.
+
